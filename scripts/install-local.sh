@@ -83,7 +83,7 @@ if [ ! -f "$MODELS/ollama/manifests/registry.ollama.ai/library/gemma4/${MODEL#*:
     wait "$pid" 2>/dev/null || true
     trap - EXIT HUP INT TERM
 fi
-if ! FREEFALL_MODELS_DIR="$MODELS/voice" "$PY" -m freefall.cli speech-model status | grep -qx 'parakeet:v3 ready'; then
+if ! FREEFALL_MODELS_DIR="$MODELS/voice" "$PY" -m freefall.cli speech-model status | grep -x 'parakeet:v3 ready' >/dev/null; then
     FREEFALL_MODELS_DIR="$MODELS/voice" "$PY" -m freefall.cli speech-model install parakeet:v3
 fi
 echo "Gemma and Parakeet are ready. Open Freefall Local from Applications."
