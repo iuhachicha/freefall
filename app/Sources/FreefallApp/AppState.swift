@@ -134,7 +134,7 @@ final class AppState: ObservableObject {
     /// global changed the settings another test's AppState read.
     static var store = UserDefaults.standard
     /// Where task memory lives; `--self-test` points it at its own folder.
-    static var memoryDirectory = MemoryStore.defaultDirectory
+    static var memoryDirectory = LocalEdition.enabled ? LocalEdition.support : MemoryStore.defaultDirectory
     static let shared = AppState(memory: MemoryStore(directory: memoryDirectory))
 
     @Published var mode: InputMode {
@@ -247,7 +247,8 @@ final class AppState: ObservableObject {
     var liveVoice: Bool { voiceOn && !quietSessions }
 
     var speechSettings: SpeechSettings {
-        SpeechSettings(enabled: voiceOn, engine: voiceEngine, voice: voiceName.isEmpty ? nil : voiceName, rate: voiceRate)
+        SpeechSettings(enabled: voiceOn, engine: LocalEdition.enabled ? .system : voiceEngine,
+                       voice: voiceName.isEmpty ? nil : voiceName, rate: voiceRate)
     }
 
     /// The running session keeps its engine; swap it for the new settings.
@@ -386,11 +387,12 @@ final class AppState: ObservableObject {
         } else {
             companion = CompanionSettings.load(from: d)
         }
-        mode = InputMode(rawValue: d.string(forKey: "mode") ?? "") ?? .background
-        brainURL = d.string(forKey: "brainURL") ?? Freefall.defaultBrainURL
-        provider = d.string(forKey: "provider") ?? "OpenAI"
-        model = d.string(forKey: "model") ?? "gpt-6-luna"
-        driveConsent = d.bool(forKey: "driveConsent")
+        let savedMode = InputMode(rawValue: d.string(forKey: "mode") ?? "")
+        mode = LocalEdition.enabled ? (savedMode == .dryRun ? .dryRun : .guide) : (savedMode ?? .background)
+        brainURL = LocalEdition.enabled ? LocalEdition.brainURL : (d.string(forKey: "brainURL") ?? Freefall.defaultBrainURL)
+        provider = LocalEdition.enabled ? "Local" : (d.string(forKey: "provider") ?? "OpenAI")
+        model = LocalEdition.enabled ? LocalEdition.model : (d.string(forKey: "model") ?? "gpt-6-luna")
+        driveConsent = !LocalEdition.enabled && d.bool(forKey: "driveConsent")
         confirmRisky = d.object(forKey: "confirmRisky") as? Bool ?? true
         let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3
         countdown = min(10, max(1, storedCountdown))
@@ -405,15 +407,16 @@ final class AppState: ObservableObject {
         captureMode = CaptureMode(rawValue: d.string(forKey: "captureMode") ?? "") ?? .defaultMode
         privateApp = d.string(forKey: "privateApp") ?? ""
         consent = Disclosure.Consent()
-        speechModel = LocalSpeechModel.named(d.string(forKey: "speechModel"))?.id ?? ""
+        speechModel = LocalEdition.enabled ? LocalEdition.speechModel
+            : (LocalSpeechModel.named(d.string(forKey: "speechModel"))?.id ?? "")
         liveProvider = LiveProviders.forApp(d.string(forKey: "liveProvider"))
-        autoStartBrain = d.object(forKey: "autoStartBrain") as? Bool ?? true
+        autoStartBrain = LocalEdition.enabled || (d.object(forKey: "autoStartBrain") as? Bool ?? true)
         updateDaily = d.bool(forKey: "updateDailyCheck")  // off unless turned on
         voiceLocal = d.bool(forKey: "voiceLocal")
         voiceLanguage = d.string(forKey: "voiceLanguage") ?? ""
         // Answers are written on screen; speaking them is opt-in (off until turned on).
         voiceOn = d.object(forKey: "voiceOn") as? Bool ?? false
-        voiceEngine = SpeechSettings.Engine(rawValue: d.string(forKey: "voiceEngine") ?? "") ?? .system  // cloud is opt-in
+        voiceEngine = LocalEdition.enabled ? .system : (SpeechSettings.Engine(rawValue: d.string(forKey: "voiceEngine") ?? "") ?? .system)
         voiceName = d.string(forKey: "voiceName") ?? ""
         voiceRate = d.object(forKey: "voiceRate") as? Double ?? 0.5
         pointerTolerance = PointerTolerance(rawValue: d.string(forKey: "pointerTolerance") ?? "") ?? .standard
@@ -443,13 +446,20 @@ final class AppState: ObservableObject {
             UserDefaults(suiteName: "com.apple.HIToolbox")?.array(forKey: "AppleEnabledInputSources") as? [[String: Any]])
     }
 
-    var providerSpec: String { BrainLaunch.spec(provider: provider, model: model) }
+    var providerSpec: String {
+        LocalEdition.enabled ? "ollama:\(LocalEdition.model)" : BrainLaunch.spec(provider: provider, model: model)
+    }
 
     /// Voice flags for the brain we start (a brain someone else runs keeps its own).
     /// The voice is set to stay on this Mac: the Whisper server or a speech
     /// model downloaded in Settings > Voice. Live, which streams the mic, stays off.
     var voiceKeptLocal: Bool { voiceLocal || !speechModel.isEmpty }
-    var brainArguments: [String] { BrainLaunch.Voice(local: voiceLocal, language: voiceLanguage, model: speechModel).serveArguments }
+    var brainArguments: [String] {
+        if LocalEdition.enabled, let config = Bundle.main.url(forResource: "local-brain", withExtension: "toml") {
+            return ["--config", config.path]
+        }
+        return BrainLaunch.Voice(local: voiceLocal, language: voiceLanguage, model: speechModel).serveArguments
+    }
 
     /// What the connected brain says about its speech-to-text
     /// (`session.created.voice_local`); nil before it says so or for an older brain.
@@ -458,7 +468,7 @@ final class AppState: ObservableObject {
     /// True only when the connected brain reported that the voice stays on
     /// this Mac: what the disclosure says, and what drops the Live model's
     /// company from the recipients. The setting alone never counts.
-    var voiceStaysLocal: Bool { BrainLaunch.Voice.staysLocal(brainReported: brainReportsVoiceLocal) }
+    var voiceStaysLocal: Bool { LocalEdition.enabled || BrainLaunch.Voice.staysLocal(brainReported: brainReportsVoiceLocal) }
 
     /// "Voice stays on this Mac" turned on or off: Live streams the microphone
     /// to its model, so turning it on ends Live; then restart our brain.
@@ -474,7 +484,8 @@ final class AppState: ObservableObject {
     /// Live is on), and OpenAI when its key is saved (speech-to-text and the
     /// safety check).
     func recipients(includeLive: Bool) -> [String] {
-        Disclosure.recipients(provider: provider, model: model, liveProvider: includeLive ? LiveProviders.forApp(liveProvider) : nil,
+        if LocalEdition.enabled { return [] }
+        return Disclosure.recipients(provider: provider, model: model, liveProvider: includeLive ? LiveProviders.forApp(liveProvider) : nil,
                               openAIKey: KeychainStore.has(account: "OPENAI_API_KEY"), localBaseURL: localBaseURL,
                               voiceLocal: voiceStaysLocal)
     }
@@ -497,7 +508,8 @@ final class AppState: ObservableObject {
     }
 
     var disclosureText: String {
-        Disclosure.firstRun(recipients: shownRecipients, voiceLocal: voiceStaysLocal, memoryOn: companion.memoryEnabled)
+        if LocalEdition.enabled { return LocalEdition.dataNotice }
+        return Disclosure.firstRun(recipients: shownRecipients, voiceLocal: voiceStaysLocal, memoryOn: companion.memoryEnabled)
     }
 
     /// The app Private mode shares, nil when none is picked.
@@ -554,14 +566,17 @@ final class AppState: ObservableObject {
 
     /// What the session gets: Demo forces dry run whatever the mode switch says.
     var effectiveMode: InputMode {
-        BrainLaunch.effectiveMode(requested: forcedMode ?? mode, provider: provider, driveConsent: driveConsent)
+        let requested = forcedMode ?? mode
+        if LocalEdition.enabled { return requested == .dryRun ? .dryRun : .guide }
+        return BrainLaunch.effectiveMode(requested: requested, provider: provider, driveConsent: driveConsent)
     }
 
     /// Keychain accounts handed to the brain we start, as environment variables
     /// of that process only: the selected provider's, the Live model's, and
     /// OpenAI's (speech-to-text, safety checker). Read only for our own brain.
     var keyAccountsForBrain: [String] {
-        BrainLaunch.brainKeyAccounts(provider: provider, liveProvider: LiveProviders.forApp(liveProvider))
+        if LocalEdition.enabled { return [] }
+        return BrainLaunch.brainKeyAccounts(provider: provider, liveProvider: LiveProviders.forApp(liveProvider))
     }
 
     /// What to say when the app uses a brain it did not start.
@@ -601,7 +616,7 @@ final class AppState: ObservableObject {
             showDisclosure()
             return
         }
-        guard let url = BrainLaunch.sessionURL(brainURL) else {
+        guard let url = BrainLaunch.sessionURL(LocalEdition.enabled ? LocalEdition.brainURL : brainURL) else {
             let why = "Enter a valid ws:// or wss:// address in Settings > Brain."
             status = .unreachable(why)
             brainNote = why
@@ -610,7 +625,7 @@ final class AppState: ObservableObject {
             return
         }
         status = .connecting
-        guard autoStartBrain, BrainLaunch.localEndpoint(url.absoluteString) != nil else {
+        guard LocalEdition.enabled || (autoStartBrain && BrainLaunch.localEndpoint(url.absoluteString) != nil) else {
             brainNote = brain.running ? nil : externalBrainNote  // keys are never pushed to a brain we did not start
             openSession(at: url)
             return
@@ -650,10 +665,20 @@ final class AppState: ObservableObject {
     /// Starts the brain we own (or finds one running), then calls `done` on
     /// the main queue; replaced in tests so no real brain starts.
     lazy var ensureBrain: (String, @escaping (BrainProcess.Outcome) -> Void) -> Void = { [unowned self] url, done in
+        if LocalEdition.enabled {
+            guard LocalEdition.configure(self.brain) else {
+                done(.failed("The local brain is missing. Run the Freefall Local installer again."))
+                return
+            }
+            if let error = LocalEdition.startRuntime() {
+                done(.failed(error))
+                return
+            }
+        }
         let accounts = self.keyAccountsForBrain
         let read = self.brainKeys
         self.brain.ensure(brainURL: url, providerSpec: self.providerSpec, arguments: self.brainArguments,
-                          keys: { read(accounts) }, done: done)
+                          keys: { LocalEdition.enabled ? [:] : read(accounts) }, done: done)
     }
 
     /// No session can open (the brain did not start, for example after a
@@ -716,7 +741,7 @@ final class AppState: ObservableObject {
             // Only the brain this app started, at the address it bound.
             cfg.brainURL = own.url
             cfg.ownerToken = own.token
-        } else if autoStartBrain, BrainLaunch.localEndpoint(url.absoluteString) != nil {
+        } else if LocalEdition.enabled || (autoStartBrain && BrainLaunch.localEndpoint(url.absoluteString) != nil) {
             // Auto-start on and a local address, but no brain of ours to prove
             // itself (it exited, or never started): never fall back to a
             // session without the proof.
@@ -730,8 +755,9 @@ final class AppState: ObservableObject {
         } else {
             cfg.brainURL = url
         }
+        cfg.directBrainConnection = LocalEdition.enabled
         cfg.mode = effectiveMode
-        cfg.driveConsent = driveConsent
+        cfg.driveConsent = !LocalEdition.enabled && driveConsent
         cfg.captureMode = captureMode
         cfg.targetApp = captureMode == .app ? sharedApp : nil  // Private mode: input and capture stay in that app
         cfg.confirmations = confirmRisky
@@ -745,7 +771,7 @@ final class AppState: ObservableObject {
         cfg.speakLive = liveVoice
         cfg.speech = speechSettings
         // Read only when the cloud voice is picked; it stays in this process.
-        cfg.speechKey = { KeychainStore.read(account: "OPENAI_API_KEY") }
+        cfg.speechKey = { LocalEdition.enabled ? nil : KeychainStore.read(account: "OPENAI_API_KEY") }
         if quietSessions {
             cfg.captureEnabled = false
             cfg.blankFrames = true
@@ -906,6 +932,7 @@ final class AppState: ObservableObject {
     /// Live on: the mic streams continuously to the live model, which watches
     /// the screen and acts through the same safety gate and modes.
     func setLive(_ on: Bool) {
+        guard !LocalEdition.enabled else { return }
         if on == live { return }
         if !on { wantsLive = false; endLive(notify: true); return }
         // Live streams the mic to its model: refused while the voice stays on
@@ -1053,6 +1080,7 @@ final class AppState: ObservableObject {
     /// current mode (Dry run only shows it). The popover closes first so
     /// focus goes back to that app.
     func insertAnswer(after delay: TimeInterval = 0.35) {
+        guard !LocalEdition.enabled else { return }
         guard let answer else { return }
         guard let session, status == .connected else {
             answerNote = "Not connected to the brain."
@@ -1160,7 +1188,8 @@ enum HistoryStore {
     /// Off for `--self-test`: its dry run never reads or joins the user's history.
     static var enabled = true
     static var url: URL {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Freefall")
+        let dir = LocalEdition.enabled ? LocalEdition.support
+            : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Freefall")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("history.json")
     }

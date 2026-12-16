@@ -2,12 +2,13 @@
 PY := .venv/bin/python
 CLI := $(PY) -m freefall.cli
 
-.PHONY: app app-debug app-stable brain-only open brain doctor demo dmg dmg-check test test-python test-swift clean help
+.PHONY: app app-debug app-stable app-local brain-only open brain doctor demo dmg dmg-check test test-python test-swift clean help
 
 help:
 	@echo "make app         Python brain + Freefall.app in one go (scripts/install.sh)"
 	@echo "make app-debug   same, with a faster debug build of the app"
 	@echo "make app-stable  same, signed with a local identity so rebuilds keep macOS permissions"
+	@echo "make app-local   install Freefall Local with Gemma and on-device speech on macOS"
 	@echo "make open        open app/build/Freefall.app"
 	@echo "make doctor      check permissions, keys and models, with fixes in plain words"
 	@echo "make demo        safe dry run in the terminal with the scripted demo model (no key)"
@@ -32,6 +33,9 @@ app-debug:
 
 app-stable:
 	FREEFALL_LOCAL_SIGN=1 scripts/install.sh
+
+app-local:
+	sh scripts/install-local.sh
 
 brain-only:
 	scripts/install.sh --brain

@@ -19,6 +19,8 @@ cd "$(dirname "$0")/.."
 CONFIG="${FREEFALL_CONFIG:-release}"
 SIGN_ID="${FREEFALL_SIGN_ID:-}"
 OUT="build"
+LOCAL=0
+if [ "${1:-}" = "--local" ]; then LOCAL=1; fi
 # A secure timestamp needs a certificate Apple's timestamp server accepts; a local one has none.
 TIMESTAMP="--timestamp"
 SIGN_KC=""
@@ -49,11 +51,17 @@ sign() {
   if [ -n "$SIGN_KC" ]; then codesign --keychain "$SIGN_KC" "$@"; else codesign "$@"; fi
 }
 
-echo "==> swift build -c $CONFIG (FreefallApp, FixtureApp, freefall-client)"
-swift build -c "$CONFIG" --product FreefallApp
-swift build -c "$CONFIG" --product FixtureApp
-swift build -c "$CONFIG" --product freefall-client
-BIN="$(swift build -c "$CONFIG" --show-bin-path)"
+if [ "$LOCAL" = 1 ]; then
+  echo "==> swift build -c $CONFIG (Freefall Local)"
+  swift build -c "$CONFIG" -Xswiftc -DFREEFALL_LOCAL --product FreefallApp
+  BIN="$(swift build -c "$CONFIG" -Xswiftc -DFREEFALL_LOCAL --show-bin-path)"
+else
+  echo "==> swift build -c $CONFIG (FreefallApp, FixtureApp, freefall-client)"
+  swift build -c "$CONFIG" --product FreefallApp
+  swift build -c "$CONFIG" --product FixtureApp
+  swift build -c "$CONFIG" --product freefall-client
+  BIN="$(swift build -c "$CONFIG" --show-bin-path)"
+fi
 
 make_app() {
   name="$1"; exe="$2"; plist="$3"; ents="$4"; icon="${5:-}"
@@ -62,6 +70,13 @@ make_app() {
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   cp "$BIN/$exe" "$app/Contents/MacOS/$name"
   cp "$plist" "$app/Contents/Info.plist"
+  if [ "$LOCAL" = 1 ]; then
+    for key in CFBundleDisplayName CFBundleExecutable CFBundleName; do
+      /usr/libexec/PlistBuddy -c "Set :$key Freefall Local" "$app/Contents/Info.plist"
+    done
+    /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier ai.freefall.local" "$app/Contents/Info.plist"
+    cp Resources/local-brain.toml "$app/Contents/Resources/"
+  fi
   if [ -n "$icon" ]; then
     cp "$icon" "$app/Contents/Resources/$(basename "$icon")"
   fi
@@ -76,6 +91,10 @@ make_app() {
 }
 
 mkdir -p "$OUT"
+if [ "$LOCAL" = 1 ]; then
+  make_app "Freefall Local" FreefallApp Resources/Freefall-Info.plist Resources/FreefallLocal.entitlements Resources/AppIcon.icns
+  exit
+fi
 make_app "Freefall" FreefallApp Resources/Freefall-Info.plist Resources/Freefall.entitlements Resources/AppIcon.icns
 make_app "FixtureApp" FixtureApp Resources/FixtureApp-Info.plist Resources/FixtureApp.entitlements
 # Headless client next to the apps, same signature.

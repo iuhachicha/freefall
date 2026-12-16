@@ -65,9 +65,10 @@ let package = Package(
                 .linkedFramework("ServiceManagement"),
             ]
         ),
+        .target(name: "CLocalSandbox"),
         .executableTarget(
             name: "FreefallApp",
-            dependencies: ["FreefallCore", "FreefallClient"],
+            dependencies: ["FreefallCore", "FreefallClient", "CLocalSandbox"],
             swiftSettings: v5,
             linkerSettings: [.linkedFramework("Carbon"), .linkedFramework("Security")]
         ),

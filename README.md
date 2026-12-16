@@ -22,6 +22,14 @@ Freefall is a voice and screen agent for macOS that works with any model: OpenAI
 
 ## Install
 
+### Freefall Local for macOS
+
+On an Apple silicon Mac with [uv](https://docs.astral.sh/uv/getting-started/installation/) and the Xcode Command Line Tools installed, run `make app-local` from this checkout. The installer downloads the model weights and installs **Freefall Local** in Applications. Open it and allow screen recording for screen guidance. Allow microphone access if you want to speak your requests.
+
+Gemma 4 E2B handles screen and text requests through a dedicated Ollama process. Parakeet handles push-to-talk transcription in the Python brain. The macOS build restricts itself and its child processes to loopback networking before it opens any sessions. It starts only its own brain and model server, uses a fixed local configuration, and offers Guide and Dry-run modes. Setup is the only step that needs an internet connection.
+
+### Upstream Freefall
+
 macOS 14 or later on Apple silicon; Intel Macs are not supported ([see below](#intel-mac)). Windows and Linux are in preview: a Windows MSI (not signed yet) and a Linux AppImage are on the [releases page](https://github.com/walidboulanouar/freefall/releases).
 
 <p>

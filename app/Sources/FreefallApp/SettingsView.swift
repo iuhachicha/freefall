@@ -29,9 +29,13 @@ struct SettingsView: View {
     /// The app whose notes Remove is about to delete (asks first).
     @ViewState var removeNotesApp: String?
 
+    var panes: [Pane] {
+        LocalEdition.enabled ? [.general, .voice, .models, .shortcuts, .privacy, .about] : Pane.allCases
+    }
+
     var body: some View {
         NavigationSplitView {
-            List(Pane.allCases, selection: $pane) { p in
+            List(panes, selection: $pane) { p in
                 Label {
                     Text(p.rawValue).font(T.body)
                 } icon: {
@@ -46,7 +50,8 @@ struct SettingsView: View {
             Group {
                 switch pane ?? .general {
                 case .general: general
-                case .models: models
+                case .models:
+                    if LocalEdition.enabled { localModels } else { models }
                 case .safety: safety
                 case .privacy: privacy
                 case .shortcuts: shortcuts
@@ -64,6 +69,20 @@ struct SettingsView: View {
         }
         .tint(P.canopy)
         .frame(width: 700, height: 520)
+    }
+
+    var localModels: some View {
+        Form {
+            Section(header: FormHeader("On-device models")) {
+                LabeledContent("Screen and text", value: LocalEdition.modelName)
+                LabeledContent("Speech recognition", value: "Parakeet")
+                LabeledContent("Connection") { statusDot }
+                if case .unreachable = state.status { Button("Retry") { state.connect() } }
+                if let note = state.brainNote {
+                    Text(note).font(T.callout).foregroundStyle(P.ink2).textSelection(.enabled)
+                }
+            }
+        }
     }
 
     var general: some View {
@@ -109,8 +128,10 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
             }
             startupSection
-            safetySection
-            brainSection
+            if !LocalEdition.enabled {
+                safetySection
+                brainSection
+            }
             Section(header: FormHeader("Setup")) {
                 LabeledContent("Onboarding") {
                     Button("Run onboarding again") { state.runOnboarding() }
@@ -355,27 +376,32 @@ struct SettingsView: View {
                     }
                 }
                 LabeledContent("Format") { Text("24 kHz mono, 40 ms chunks").font(T.mono).foregroundStyle(P.ink2) }
-                Text("The microphone opens while you hold the talk keys, and stays open while Live is on. A chosen microphone that is unplugged falls back to the system default.")
+                Text(LocalEdition.enabled ? "The microphone opens while you hold the talk keys."
+                     : "The microphone opens while you hold the talk keys, and stays open while Live is on. A chosen microphone that is unplugged falls back to the system default.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
             Section(header: FormHeader("Speech to text")) {
-                Toggle(isOn: Binding(get: { state.voiceLocal }, set: { on in state.setVoiceLocal(on) })) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Voice stays on this Mac")
-                        Text("Your speech is turned into text by a Whisper server on this Mac (\(BrainLaunch.Voice.localURL)), never sent to a cloud service. The text of your request still goes to the model you picked. Live mode stays off while this is on, because it streams your voice to its model. Set up the server once: the README section Voice that stays on your Mac.")
-                            .font(T.callout).foregroundStyle(P.ink2)
+                if LocalEdition.enabled {
+                    LabeledContent("Model", value: "Parakeet (on this Mac)")
+                } else {
+                    Toggle(isOn: Binding(get: { state.voiceLocal }, set: { on in state.setVoiceLocal(on) })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Voice stays on this Mac")
+                            Text("Your speech is turned into text by a Whisper server on this Mac (\(BrainLaunch.Voice.localURL)), never sent to a cloud service. The text of your request still goes to the model you picked. Live mode stays off while this is on, because it streams your voice to its model. Set up the server once: the README section Voice that stays on your Mac.")
+                                .font(T.callout).foregroundStyle(P.ink2)
+                        }
                     }
+                    Picker("Language", selection: Binding(get: { state.voiceLanguage }, set: { code in
+                        state.voiceLanguage = code
+                        state.brainSettingsChanged()
+                    })) {
+                        ForEach(BrainLaunch.Voice.languages, id: \.code) { Text($0.name).tag($0.code) }
+                    }
+                    Text("The language you speak. It goes to speech to text and tells the model how to read your request. Applies to the brain Freefall starts.")
+                        .font(T.callout).foregroundStyle(P.ink2)
                 }
-                Picker("Language", selection: Binding(get: { state.voiceLanguage }, set: { code in
-                    state.voiceLanguage = code
-                    state.brainSettingsChanged()
-                })) {
-                    ForEach(BrainLaunch.Voice.languages, id: \.code) { Text($0.name).tag($0.code) }
-                }
-                Text("The language you speak. It goes to speech to text and tells the model how to read your request. Applies to the brain Freefall starts.")
-                    .font(T.callout).foregroundStyle(P.ink2)
             }
-            SpeechRecognitionSection(state: state)
+            if !LocalEdition.enabled { SpeechRecognitionSection(state: state) }
             Section(header: FormHeader("Spoken replies")) {
                 Toggle(isOn: $state.voiceOn) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -384,12 +410,14 @@ struct SettingsView: View {
                             .font(T.callout).foregroundStyle(P.ink2)
                     }
                 }
-                Picker("Voice engine", selection: $state.voiceEngine) {
-                    Text("On this Mac").tag(SpeechSettings.Engine.system)
-                    Text("OpenAI (cloud)").tag(SpeechSettings.Engine.openai)
+                if !LocalEdition.enabled {
+                    Picker("Voice engine", selection: $state.voiceEngine) {
+                        Text("On this Mac").tag(SpeechSettings.Engine.system)
+                        Text("OpenAI (cloud)").tag(SpeechSettings.Engine.openai)
+                    }
+                    .disabled(!state.voiceOn)
+                    .onChange(of: state.voiceEngine) { _, _ in state.voiceName = "" }
                 }
-                .disabled(!state.voiceOn)
-                .onChange(of: state.voiceEngine) { _, _ in state.voiceName = "" }
                 Picker("Voice", selection: $state.voiceName) {
                     Text("Default").tag("")
                     if state.voiceEngine == .system {
@@ -435,11 +463,13 @@ struct SettingsView: View {
                 launchNote = state.loginItem.note
             }))
             if let launchNote { Text(launchNote).font(T.callout).foregroundStyle(P.ink2) }
-            Toggle(isOn: $state.updateDaily) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Check for updates once a day")
-                    Text("Asks GitHub for a newer signed release and only tells you; nothing downloads without your OK. Off: Freefall checks only when you pick Check for Updates in the menu-bar icon's right-click menu.")
-                        .font(T.callout).foregroundStyle(P.ink2)
+            if !LocalEdition.enabled {
+                Toggle(isOn: $state.updateDaily) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Check for updates once a day")
+                        Text("Asks GitHub for a newer signed release and only tells you; nothing downloads without your OK. Off: Freefall checks only when you pick Check for Updates in the menu-bar icon's right-click menu.")
+                            .font(T.callout).foregroundStyle(P.ink2)
+                    }
                 }
             }
         }
@@ -541,8 +571,9 @@ struct SettingsView: View {
                 HStack(spacing: 12) {
                     DropMark(size: 36)
                     VStack(alignment: .leading) {
-                        Text("Freefall").font(T.title)
-                        Text("Version \(Freefall.version). Open source, model-agnostic.").font(T.callout).foregroundStyle(P.ink2)
+                        Text(LocalEdition.enabled ? "Freefall Local" : "Freefall").font(T.title)
+                        Text(LocalEdition.enabled ? LocalEdition.dataNotice : "Version \(Freefall.version). Open source, model-agnostic.")
+                            .font(T.callout).foregroundStyle(P.ink2)
                     }
                 }
             }

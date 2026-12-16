@@ -1,0 +1,12 @@
+provider = "ollama:gemma4:e2b"
+decider = "local"
+stt = "parakeet:v3"
+live_provider = ""
+grounder = ""
+pointer = ""
+drive_allowed = false
+log_sessions = false
+coordinate_space = "norm1000"
+
+[base_urls]
+ollama = "http://127.0.0.1:11439/v1"

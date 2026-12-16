@@ -43,9 +43,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let appMenu = NSMenu()
         updateItem.target = updates
         updateItem.action = #selector(UpdateController.menuAction)
-        appMenu.addItem(updateItem)
-        appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit Freefall", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        if !LocalEdition.enabled {
+            appMenu.addItem(updateItem)
+            appMenu.addItem(.separator())
+        }
+        appMenu.addItem(withTitle: LocalEdition.enabled ? "Quit Freefall Local" : "Quit Freefall",
+                        action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         main.addItem(appItem)
         let editItem = NSMenuItem()
@@ -63,21 +66,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        let u = UpdateController(state: state)
-        u.changed = { [weak self] in self?.refreshUpdateItem() }
-        state.openUpdate = { [weak self, weak u] in
-            self?.popover.performClose(nil)
-            u?.menuAction()
+        if !LocalEdition.enabled {
+            let u = UpdateController(state: state)
+            u.changed = { [weak self] in self?.refreshUpdateItem() }
+            state.openUpdate = { [weak self, weak u] in
+                self?.popover.performClose(nil)
+                u?.menuAction()
+            }
+            updates = u
+            u.start()
         }
-        updates = u
         installMenu()
-        u.start()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = StatusIcon.image(running: false)
         item.button?.target = self
         item.button?.action = #selector(togglePopover)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        item.button?.setAccessibilityLabel("Freefall")
+        item.button?.setAccessibilityLabel(LocalEdition.enabled ? "Freefall Local" : "Freefall")
         statusItem = item
 
         popover.behavior = .transient
@@ -307,6 +312,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func applicationWillTerminate(_ n: Notification) {
         state.session?.close()
         state.brain.stop()  // only stops a brain this app started
+        if LocalEdition.enabled { LocalEdition.stopRuntime() }
         SecureFieldMask.restoreElectronAccessibility()  // Electron apps go back as they were
     }
 
@@ -516,6 +522,13 @@ final class Hotkey {
 // MARK: - Entry
 
 let argv = CommandLine.arguments
+if LocalEdition.enabled && !LocalEdition.restrictNetwork() {
+    let alert = NSAlert()
+    alert.messageText = "Freefall Local could not start"
+    alert.informativeText = "macOS could not restrict Freefall Local to on-device connections."
+    alert.runModal()
+    exit(1)
+}
 let app = NSApplication.shared
 if let i = argv.firstIndex(of: "--render-onboarding"), i + 1 < argv.count {
     exit(MainActor.assumeIsolated { OnboardingRender.run(to: argv[i + 1]) } ? 0 : 1)

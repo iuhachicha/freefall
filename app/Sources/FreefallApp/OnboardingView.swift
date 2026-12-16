@@ -296,23 +296,47 @@ struct OnboardingView: View {
 
     var copy: Copy {
         switch flow.step {
-        case .agent: return Copy(title: "Pick your agent", subtitle: "It plans every step. Use an account already on this Mac, or set one up.")
-        case .share: return Copy(title: "What is sent, and to whom", subtitle: "Nothing leaves your Mac until you agree.")
+        case .agent:
+            return LocalEdition.enabled
+                ? Copy(title: "Freefall Local", subtitle: "Get screen guidance with Google’s \(LocalEdition.modelName).")
+                : Copy(title: "Pick your agent", subtitle: "It plans every step. Use an account already on this Mac, or set one up.")
+        case .share:
+            return LocalEdition.enabled
+                ? Copy(title: "Screen and voice access", subtitle: "Freefall Local processes your requests on this Mac.")
+                : Copy(title: "What is sent, and to whom", subtitle: "Nothing leaves your Mac until you agree.")
         case .permissions:
+            if LocalEdition.enabled {
+                return Copy(title: "macOS permissions", subtitle: "Allow screen access for guidance and microphone access for voice requests.")
+            }
             return grantedCount == 3
                 ? Copy(title: "All allowed", subtitle: "Freefall can see, hear and act. Nothing more to do here.")
                 : Copy(title: "Let Freefall see, hear and act", subtitle: "Allowed ones fold away. Each button opens the right page in System Settings.")
-        case .voice: return Copy(title: "Talk to it", subtitle: "Pick a speech model to keep your voice on this Mac. Answers appear written on screen.")
+        case .voice:
+            return Copy(title: "Talk to it", subtitle: LocalEdition.enabled
+                        ? "Parakeet transcribes your voice on this Mac."
+                        : "Pick a speech model to keep your voice on this Mac. Answers appear written on screen.")
         case .practice: return Copy(title: "Try it safely", subtitle: "Optional. A practice app, right here; nothing on your Mac is touched.")
         }
     }
 
     @ViewBuilder var stepBody: some View {
         switch flow.step {
-        case .agent: agentStep
+        case .agent:
+            if LocalEdition.enabled {
+                Text("Guide points to what you’re looking for. Dry-run lets you preview a sequence of steps.")
+                    .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+            } else {
+                agentStep
+            }
         case .share: shareStep
         case .permissions: permissionsStep
-        case .voice: voiceStep
+        case .voice:
+            if LocalEdition.enabled {
+                Text("Hold \(state.companion.talk.display) while you speak, or type a request in the Freefall menu.")
+                    .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+            } else {
+                voiceStep
+            }
         case .practice: practiceStep
         }
     }
@@ -386,9 +410,13 @@ struct OnboardingView: View {
 
     static let permissionInfo = [
         PermissionInfo(icon: "hand.tap.fill", name: "Accessibility",
-                       why: "Press buttons and type for you. Stops the moment you touch the mouse.", pane: "Privacy_Accessibility"),
+                       why: LocalEdition.enabled ? "Read labels and controls in the app on your screen."
+                                                 : "Press buttons and type for you. Stops the moment you touch the mouse.",
+                       pane: "Privacy_Accessibility"),
         PermissionInfo(icon: "rectangle.dashed.badge.record", name: "Screen Recording",
-                       why: "See your screen, so it knows where to click.", pane: "Privacy_ScreenCapture"),
+                       why: LocalEdition.enabled ? "See your screen to answer questions and point at controls."
+                                                 : "See your screen, so it knows where to click.",
+                       pane: "Privacy_ScreenCapture"),
         PermissionInfo(icon: "mic.fill", name: "Microphone",
                        why: "Hear you while you hold the talk keys.", pane: "Privacy_Microphone"),
     ]

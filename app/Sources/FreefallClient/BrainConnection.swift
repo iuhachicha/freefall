@@ -10,12 +10,25 @@ public final class BrainConnection: NSObject, URLSessionWebSocketDelegate {
     public var onOpen: (() -> Void)?
     public var onClose: ((String) -> Void)?
     var task: URLSessionWebSocketTask?
-    lazy var session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
+    private let direct: Bool
+    lazy var session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        if direct { configuration.connectionProxyDictionary = [:] }
+        return URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+    }()
     public private(set) var isOpen = false
     public private(set) var sentFrames = 0
     public private(set) var sentEvents = 0
 
-    public init(url: URL) { self.url = url }
+    public init(url: URL, direct: Bool = false) {
+        self.url = url
+        self.direct = direct
+    }
+
+    public func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                           newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(direct ? nil : request)
+    }
 
     public func connect() {
         let t = session.webSocketTask(with: url)
