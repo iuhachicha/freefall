@@ -1,4 +1,4 @@
-provider = "ollama:gemma4:e2b"
+provider = "ollama:gemma4:e2b-it-q4_K_M"
 decider = "local"
 stt = "parakeet:v3"
 live_provider = ""

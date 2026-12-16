@@ -10,7 +10,7 @@ enum LocalEdition {
     static let enabled = false
     #endif
 
-    static let model = "gemma4:e2b"
+    static let model = "gemma4:e2b-it-q4_K_M"
     static let modelName = "Gemma 4 E2B"
     static let speechModel = "parakeet:v3"
     static let runtimePort = 11439
@@ -43,7 +43,7 @@ enum LocalEdition {
 
     static func startRuntime() -> String? {
         if runtime?.isRunning == true { return nil }
-        let manifest = modelDirectory.appendingPathComponent("manifests/registry.ollama.ai/library/gemma4/e2b")
+        let manifest = modelDirectory.appendingPathComponent("manifests/registry.ollama.ai/library/gemma4/e2b-it-q4_K_M")
         guard FileManager.default.fileExists(atPath: manifest.path) else {
             return "Gemma 4 is still missing. Complete the Freefall Local installation, then retry."
         }

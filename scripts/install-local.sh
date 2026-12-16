@@ -12,7 +12,7 @@ PY="$SUPPORT/brain/bin/python"
 PORT=11439
 OLLAMA_VERSION=0.40.22
 OLLAMA_SHA=52d17a0e4611b998c30aab437361a93503e0a9d0c9dc89e8f7eec21794aaa042
-MODEL=gemma4:e2b
+MODEL=gemma4:e2b-it-q4_K_M
 
 if [ "$(uname -s)" != Darwin ] || [ "$(uname -m)" != arm64 ]; then
     echo "Freefall Local requires an Apple silicon Mac." >&2
@@ -59,7 +59,7 @@ if [ ! -x "$RUNTIME/ollama" ] || [ "$(cat "$RUNTIME/version" 2>/dev/null || true
     printf '%s\n' "$OLLAMA_VERSION" > "$RUNTIME/version"
 fi
 
-if [ ! -f "$MODELS/ollama/manifests/registry.ollama.ai/library/gemma4/e2b" ]; then
+if [ ! -f "$MODELS/ollama/manifests/registry.ollama.ai/library/gemma4/${MODEL#*:}" ]; then
     if nc -z 127.0.0.1 "$PORT"; then
         echo "Quit Freefall Local before installing its Gemma model (port $PORT is already in use)." >&2
         exit 1
