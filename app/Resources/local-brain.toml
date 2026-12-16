@@ -5,6 +5,7 @@ live_provider = ""
 grounder = ""
 pointer = ""
 drive_allowed = false
+mcp_control = false
 log_sessions = false
 coordinate_space = "norm1000"
 

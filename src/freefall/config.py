@@ -82,6 +82,7 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         # pick (safety/egress.py).
         "allowed_providers",
         "allowed_deciders",
+        "mcp_control",
         "risk_check",
         "risk_threshold",
         "risk_timeout_s",
@@ -222,6 +223,7 @@ class Config:
     # model ("openrouter") allows any model of that vendor.
     allowed_providers: list[str] = field(default_factory=list)
     allowed_deciders: list[str] = field(default_factory=list)
+    mcp_control: bool = True  # start the separate control endpoint for MCP clients
     # Drive mode (real mouse and keyboard) for clients other than the app
     # that started this brain. Off: their drive_consent is ignored. The app
     # that started the brain sets it per session (public #958).
